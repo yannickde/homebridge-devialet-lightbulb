@@ -1,0 +1,58 @@
+{
+  "name": "homebridge-devialet-lightbulb",
+  "displayName": "Devialet",
+  "version": "1.0.0",
+  "description": "Homebridge plugin exposing Devialet Dione and Phantom speakers as HomeKit lightbulbs (power = playing state, brightness = volume) with mDNS discovery, WebSocket notifications, and a setup UI.",
+  "author": "yannickde",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": "./dist/index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yannickde/homebridge-devialet-lightbulb.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yannickde/homebridge-devialet-lightbulb/issues"
+  },
+  "homepage": "https://github.com/yannickde/homebridge-devialet-lightbulb#readme",
+  "scripts": {
+    "build": "rimraf dist && tsc",
+    "clean": "rimraf dist",
+    "watch": "tsc --watch",
+    "prepublishOnly": "npm run build"
+  },
+  "files": [
+    "dist",
+    "homebridge-ui",
+    "config.schema.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "homebridge-plugin",
+    "homebridge",
+    "devialet",
+    "phantom",
+    "dione",
+    "ipcontrol",
+    "lightbulb"
+  ],
+  "engines": {
+    "node": "^18.20.4 || ^20.16.0 || ^22.5.1 || ^24.0.0",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.0.0",
+    "bonjour-service": "^1.2.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.12",
+    "homebridge": "^1.8.4",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.6.3"
+  }
+}

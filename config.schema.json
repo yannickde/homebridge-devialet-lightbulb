@@ -1,0 +1,122 @@
+{
+  "pluginAlias": "DevialetLightbulb",
+  "pluginType": "platform",
+  "singular": true,
+  "customUi": true,
+  "headerDisplay": "Discover and select Devialet Dione and Phantom speakers on your local network. Each speaker is exposed as a HomeKit lightbulb where **On** reflects playback state and **Brightness** controls volume.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Platform Name",
+        "type": "string",
+        "default": "Devialet",
+        "required": true
+      },
+      "devices": {
+        "title": "Selected Devialet Devices",
+        "type": "array",
+        "default": [],
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "title": "Unique ID (deviceId or systemId)",
+              "type": "string",
+              "required": true
+            },
+            "name": {
+              "title": "HomeKit Display Name",
+              "type": "string",
+              "required": true
+            },
+            "host": {
+              "title": "IP Address or Hostname",
+              "type": "string",
+              "required": true
+            },
+            "port": {
+              "title": "HTTP Port",
+              "type": "integer",
+              "default": 80,
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "model": {
+              "title": "Model",
+              "type": "string"
+            },
+            "serial": {
+              "title": "Serial Number",
+              "type": "string"
+            },
+            "firmware": {
+              "title": "Firmware Release",
+              "type": "string"
+            },
+            "systemId": {
+              "title": "System ID",
+              "type": "string"
+            },
+            "groupId": {
+              "title": "Group ID",
+              "type": "string"
+            },
+            "systemName": {
+              "title": "System Name",
+              "type": "string"
+            },
+            "powerControlMode": {
+              "title": "Override Power Toggle Behavior",
+              "type": "string",
+              "oneOf": [
+                { "title": "Use platform default", "enum": [""] },
+                { "title": "Play / Pause", "enum": ["playPause"] },
+                { "title": "Mute / Unmute", "enum": ["mute"] },
+                { "title": "Read-only (status only)", "enum": ["readOnly"] }
+              ]
+            }
+          }
+        }
+      },
+      "powerControlMode": {
+        "title": "Lightbulb On/Off Action",
+        "type": "string",
+        "default": "playPause",
+        "description": "What happens when you toggle the lightbulb on or off in Apple Home. 'On' status always reflects whether the speaker is playing.",
+        "oneOf": [
+          { "title": "Play / Pause (fallback to Mute if source cannot pause)", "enum": ["playPause"] },
+          { "title": "Mute / Unmute", "enum": ["mute"] },
+          { "title": "Read-only (revert switch to actual playing state)", "enum": ["readOnly"] }
+        ]
+      },
+      "useWebSocket": {
+        "title": "Use Real-Time WebSocket Notifications",
+        "type": "boolean",
+        "default": true,
+        "description": "Subscribe to ws://<host>/ipcontrol/v1/notifications for instant volume and playback updates."
+      },
+      "pollIntervalSeconds": {
+        "title": "Fallback Polling Interval (seconds)",
+        "type": "integer",
+        "default": 15,
+        "minimum": 3,
+        "maximum": 300,
+        "description": "Used as a safety sync and whenever WebSocket notifications are unavailable or disabled."
+      },
+      "volumeDebounceMs": {
+        "title": "Volume Slider Debounce (ms)",
+        "type": "integer",
+        "default": 150,
+        "minimum": 0,
+        "maximum": 1000,
+        "description": "Smooths rapid brightness slider changes into fewer HTTP requests."
+      },
+      "debug": {
+        "title": "Enable Debug Logging",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}
