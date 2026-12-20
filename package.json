@@ -1,8 +1,8 @@
 {
   "name": "homebridge-devialet-lightbulb",
   "displayName": "Devialet",
-  "version": "1.0.0",
-  "description": "Homebridge plugin exposing Devialet Dione and Phantom speakers as HomeKit lightbulbs (power = playing state, brightness = volume) with mDNS discovery, WebSocket notifications, and a setup UI.",
+  "version": "1.1.0",
+  "description": "Homebridge plugin exposing Devialet Dione and Phantom speakers in Apple Home as a Lightbulb, Fan, Switch, or Outlet (power = playing state, level = volume) with mDNS discovery, WebSocket notifications, and a setup UI.",
   "author": "yannickde",
   "license": "MIT",
   "type": "module",
