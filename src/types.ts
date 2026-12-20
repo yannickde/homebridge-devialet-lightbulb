@@ -1,4 +1,5 @@
 export type PowerControlMode = 'playPause' | 'mute' | 'readOnly';
+export type AccessoryType = 'lightbulb' | 'fan' | 'switch' | 'outlet';
 
 export interface DevialetDeviceConfig {
   /** Stable unique identifier (prefers systemId for stereo pairs, else deviceId). */
@@ -15,7 +16,9 @@ export interface DevialetDeviceConfig {
   systemId?: string;
   groupId?: string;
   systemName?: string;
-  /** Optional per-device override for lightbulb on/off behavior. */
+  /** Optional per-device HomeKit accessory type override. */
+  accessoryType?: AccessoryType | '';
+  /** Optional per-device override for on/off behavior. */
   powerControlMode?: PowerControlMode | '';
 }
 
@@ -23,6 +26,7 @@ export interface DevialetPlatformConfig {
   platform: string;
   name?: string;
   devices?: DevialetDeviceConfig[];
+  accessoryType?: AccessoryType;
   powerControlMode?: PowerControlMode;
   useWebSocket?: boolean;
   pollIntervalSeconds?: number;

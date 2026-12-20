@@ -1,27 +1,40 @@
-import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
+import type { CharacteristicValue, PlatformAccessory, Service, WithUUID } from 'homebridge';
 import { DevialetConnection } from './devialetConnection.js';
 import type { DevialetAccessoryContext, DevialetLightbulbPlatform } from './platform.js';
-import type { DevialetState, PowerControlMode } from './types.js';
+import type { AccessoryType, DevialetState, PowerControlMode } from './types.js';
 
 export interface AccessoryRuntimeOptions {
+  accessoryType: AccessoryType;
   powerControlMode: PowerControlMode;
   useWebSocket: boolean;
   pollIntervalSeconds: number;
   volumeDebounceMs: number;
 }
 
-const BRIGHTNESS_COALESCE_WINDOW_MS = 250;
+const LEVEL_COALESCE_WINDOW_MS = 250;
+
+const ACCESSORY_TYPE_LABELS: Record<AccessoryType, string> = {
+  lightbulb: 'Lightbulb',
+  fan: 'Fan',
+  switch: 'Switch',
+  outlet: 'Outlet',
+};
 
 /**
- * Exposes a Devialet speaker/system as a HomeKit Lightbulb:
- *  - On:         true when playing (or playing & unmuted in mute mode), false otherwise
- *  - Brightness: current speaker volume (0–100)
+ * Exposes a Devialet speaker/system as a configurable HomeKit accessory:
+ *  - lightbulb: On (playing) + Brightness (volume 0–100%)
+ *  - fan:       Active (playing) + RotationSpeed (volume 0–100%)
+ *  - switch:    On (playing)
+ *  - outlet:    On (playing) + OutletInUse (playing)
  */
 export class DevialetLightbulbAccessory {
   private readonly service: Service;
+  private readonly accessoryType: AccessoryType;
+  private readonly hasLevelControl: boolean;
+  private readonly usesActiveCharacteristic: boolean;
   public readonly connection: DevialetConnection;
-  private lastBrightnessSetAt = 0;
-  private lastBrightnessValue: number | null = null;
+  private lastLevelSetAt = 0;
+  private lastLevelValue: number | null = null;
   private pendingOnTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -30,6 +43,9 @@ export class DevialetLightbulbAccessory {
     private readonly options: AccessoryRuntimeOptions,
   ) {
     const device = accessory.context.device;
+    this.accessoryType = this.normalizeAccessoryType(options.accessoryType);
+    this.hasLevelControl = this.accessoryType === 'lightbulb' || this.accessoryType === 'fan';
+    this.usesActiveCharacteristic = this.accessoryType === 'fan';
 
     const infoService = this.accessory.getService(this.platform.Service.AccessoryInformation);
     if (infoService) {
@@ -40,21 +56,40 @@ export class DevialetLightbulbAccessory {
         .setCharacteristic(this.platform.Characteristic.FirmwareRevision, device.firmware || '1.0.0');
     }
 
-    this.service = this.accessory.getService(this.platform.Service.Lightbulb)
-      || this.accessory.addService(this.platform.Service.Lightbulb, device.name);
+    const targetServiceClass = this.getServiceClass(this.accessoryType);
+    this.removeStaleServices(targetServiceClass, device.name);
+
+    this.service = this.getOrCreateService(this.accessoryType, device.name);
 
     this.service.setCharacteristic(this.platform.Characteristic.Name, device.name);
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.On)
-      .onGet(this.handleGetOn.bind(this))
-      .onSet(this.handleSetOn.bind(this));
+    // Wire power / active characteristic
+    const powerCharacteristic = this.usesActiveCharacteristic
+      ? this.service.getCharacteristic(this.platform.Characteristic.Active)
+      : this.service.getCharacteristic(this.platform.Characteristic.On);
 
-    this.service
-      .getCharacteristic(this.platform.Characteristic.Brightness)
-      .setProps({ minValue: 0, maxValue: 100, minStep: 1 })
-      .onGet(this.handleGetBrightness.bind(this))
-      .onSet(this.handleSetBrightness.bind(this));
+    powerCharacteristic
+      .onGet(this.handleGetPower.bind(this))
+      .onSet(this.handleSetPower.bind(this));
+
+    // Wire optional level / volume characteristic (lightbulb Brightness or fan RotationSpeed)
+    if (this.accessoryType === 'lightbulb') {
+      this.service
+        .getCharacteristic(this.platform.Characteristic.Brightness)
+        .setProps({ minValue: 0, maxValue: 100, minStep: 1 })
+        .onGet(this.handleGetLevel.bind(this))
+        .onSet(this.handleSetLevel.bind(this));
+    } else if (this.accessoryType === 'fan') {
+      this.service
+        .getCharacteristic(this.platform.Characteristic.RotationSpeed)
+        .setProps({ minValue: 0, maxValue: 100, minStep: 1 })
+        .onGet(this.handleGetLevel.bind(this))
+        .onSet(this.handleSetLevel.bind(this));
+    } else if (this.accessoryType === 'outlet') {
+      this.service
+        .getCharacteristic(this.platform.Characteristic.OutletInUse)
+        .onGet(this.handleGetOutletInUse.bind(this));
+    }
 
     this.connection = new DevialetConnection(device, {
       useWebSocket: options.useWebSocket,
@@ -78,6 +113,67 @@ export class DevialetLightbulbAccessory {
     this.connection.stop();
   }
 
+  private normalizeAccessoryType(value?: string): AccessoryType {
+    if (value === 'fan' || value === 'switch' || value === 'outlet' || value === 'lightbulb') {
+      return value;
+    }
+    return 'lightbulb';
+  }
+
+  private getServiceClass(type: AccessoryType): WithUUID<typeof Service> {
+    switch (type) {
+      case 'fan':
+        return this.platform.Service.Fanv2;
+      case 'switch':
+        return this.platform.Service.Switch;
+      case 'outlet':
+        return this.platform.Service.Outlet;
+      case 'lightbulb':
+      default:
+        return this.platform.Service.Lightbulb;
+    }
+  }
+
+  private getOrCreateService(type: AccessoryType, displayName: string): Service {
+    switch (type) {
+      case 'fan':
+        return this.accessory.getService(this.platform.Service.Fanv2)
+          || this.accessory.addService(this.platform.Service.Fanv2, displayName);
+      case 'switch':
+        return this.accessory.getService(this.platform.Service.Switch)
+          || this.accessory.addService(this.platform.Service.Switch, displayName);
+      case 'outlet':
+        return this.accessory.getService(this.platform.Service.Outlet)
+          || this.accessory.addService(this.platform.Service.Outlet, displayName);
+      case 'lightbulb':
+      default:
+        return this.accessory.getService(this.platform.Service.Lightbulb)
+          || this.accessory.addService(this.platform.Service.Lightbulb, displayName);
+    }
+  }
+
+  private removeStaleServices(targetServiceClass: WithUUID<typeof Service>, deviceName: string): void {
+    const managedServices: Array<{ type: AccessoryType; serviceClass: WithUUID<typeof Service> }> = [
+      { type: 'lightbulb', serviceClass: this.platform.Service.Lightbulb },
+      { type: 'fan', serviceClass: this.platform.Service.Fanv2 },
+      { type: 'switch', serviceClass: this.platform.Service.Switch },
+      { type: 'outlet', serviceClass: this.platform.Service.Outlet },
+    ];
+
+    for (const candidate of managedServices) {
+      if (candidate.serviceClass.UUID === targetServiceClass.UUID) {
+        continue;
+      }
+      const existing = this.accessory.getService(candidate.serviceClass);
+      if (existing) {
+        this.platform.logger.info(
+          `[${deviceName}] Switching HomeKit service type from ${ACCESSORY_TYPE_LABELS[candidate.type]} to ${ACCESSORY_TYPE_LABELS[this.accessoryType]}`,
+        );
+        this.accessory.removeService(existing);
+      }
+    }
+  }
+
   private computeIsOn(state: DevialetState): boolean {
     if (this.options.powerControlMode === 'mute') {
       return state.isPlaying && !state.isMuted;
@@ -85,56 +181,98 @@ export class DevialetLightbulbAccessory {
     return state.isPlaying;
   }
 
-  private pushStateToHomeKit(state: DevialetState): void {
-    const isOn = this.computeIsOn(state);
-    const brightness = state.volume;
-
-    this.platform.logger.debug(
-      `[${this.accessory.displayName}] State -> on=${isOn} (playingState=${state.playingState}, muted=${state.isMuted}), `
-      + `volume=${brightness}%, source=${state.sourceType ?? 'unknown'}, reachable=${state.reachable}`,
-    );
-
-    this.service.updateCharacteristic(this.platform.Characteristic.On, isOn);
-    this.service.updateCharacteristic(this.platform.Characteristic.Brightness, brightness);
-  }
-
-  private handleGetOn(): CharacteristicValue {
-    const isOn = this.computeIsOn(this.connection.state);
-    this.platform.logger.debug(`[${this.accessory.displayName}] GET On -> ${isOn}`);
+  private toPowerCharacteristicValue(isOn: boolean): CharacteristicValue {
+    if (this.usesActiveCharacteristic) {
+      return isOn
+        ? this.platform.Characteristic.Active.ACTIVE
+        : this.platform.Characteristic.Active.INACTIVE;
+    }
     return isOn;
   }
 
-  private handleGetBrightness(): CharacteristicValue {
+  private updatePowerCharacteristic(isOn: boolean): void {
+    const value = this.toPowerCharacteristicValue(isOn);
+    if (this.usesActiveCharacteristic) {
+      this.service.updateCharacteristic(this.platform.Characteristic.Active, value);
+    } else {
+      this.service.updateCharacteristic(this.platform.Characteristic.On, value);
+    }
+
+    if (this.accessoryType === 'outlet') {
+      this.service.updateCharacteristic(this.platform.Characteristic.OutletInUse, isOn);
+    }
+  }
+
+  private updateLevelCharacteristic(volume: number): void {
+    if (this.accessoryType === 'lightbulb') {
+      this.service.updateCharacteristic(this.platform.Characteristic.Brightness, volume);
+    } else if (this.accessoryType === 'fan') {
+      this.service.updateCharacteristic(this.platform.Characteristic.RotationSpeed, volume);
+    }
+  }
+
+  private pushStateToHomeKit(state: DevialetState): void {
+    const isOn = this.computeIsOn(state);
+    const volume = state.volume;
+
+    this.platform.logger.debug(
+      `[${this.accessory.displayName}] (${this.accessoryType}) State -> on=${isOn} (playingState=${state.playingState}, muted=${state.isMuted}), `
+      + `volume=${volume}%, source=${state.sourceType ?? 'unknown'}, reachable=${state.reachable}`,
+    );
+
+    this.updatePowerCharacteristic(isOn);
+    this.updateLevelCharacteristic(volume);
+  }
+
+  private handleGetPower(): CharacteristicValue {
+    const isOn = this.computeIsOn(this.connection.state);
+    const label = this.usesActiveCharacteristic ? 'Active' : 'On';
+    this.platform.logger.debug(`[${this.accessory.displayName}] GET ${label} -> ${isOn}`);
+    return this.toPowerCharacteristicValue(isOn);
+  }
+
+  private handleGetOutletInUse(): CharacteristicValue {
+    return this.computeIsOn(this.connection.state);
+  }
+
+  private handleGetLevel(): CharacteristicValue {
     const volume = this.connection.state.volume;
-    this.platform.logger.debug(`[${this.accessory.displayName}] GET Brightness -> ${volume}`);
+    const label = this.accessoryType === 'fan' ? 'RotationSpeed' : 'Brightness';
+    this.platform.logger.debug(`[${this.accessory.displayName}] GET ${label} -> ${volume}`);
     return volume;
   }
 
-  private async handleSetOn(value: CharacteristicValue): Promise<void> {
-    const targetOn = Boolean(value);
+  private async handleSetPower(value: CharacteristicValue): Promise<void> {
+    const targetOn = this.usesActiveCharacteristic
+      ? Number(value) === this.platform.Characteristic.Active.ACTIVE
+      : Boolean(value);
     const name = this.accessory.displayName;
     const currentIsOn = this.computeIsOn(this.connection.state);
 
-    // HomeKit often pairs Brightness changes with On=true (when adjusting a paused bulb)
-    // or On=false (when dragging Brightness to 0). Defer briefly to avoid unwanted play/pause.
+    if (!this.hasLevelControl) {
+      await this.applyPowerToggle(targetOn);
+      return;
+    }
+
+    // HomeKit often pairs level changes (Brightness / RotationSpeed) with On/Active=true
+    // (when adjusting a paused accessory) or false (when dragging level to 0).
+    // Defer briefly to avoid unwanted play/pause.
     if (this.pendingOnTimer) {
       clearTimeout(this.pendingOnTimer);
     }
 
     this.pendingOnTimer = setTimeout(() => {
       this.pendingOnTimer = null;
-      const msSinceBrightness = Date.now() - this.lastBrightnessSetAt;
-      const causedByBrightnessDrag = msSinceBrightness < BRIGHTNESS_COALESCE_WINDOW_MS
-        && ((targetOn && !currentIsOn) || (!targetOn && this.lastBrightnessValue === 0));
+      const msSinceLevel = Date.now() - this.lastLevelSetAt;
+      const causedByLevelDrag = msSinceLevel < LEVEL_COALESCE_WINDOW_MS
+        && ((targetOn && !currentIsOn) || (!targetOn && this.lastLevelValue === 0));
 
-      if (causedByBrightnessDrag) {
+      if (causedByLevelDrag) {
+        const levelLabel = this.accessoryType === 'fan' ? 'RotationSpeed' : 'Brightness';
         this.platform.logger.debug(
-          `[${name}] Ignoring paired On=${targetOn} triggered by Brightness=${this.lastBrightnessValue}% slider drag`,
+          `[${name}] Ignoring paired On/Active=${targetOn} triggered by ${levelLabel}=${this.lastLevelValue}% slider drag`,
         );
-        this.service.updateCharacteristic(
-          this.platform.Characteristic.On,
-          this.computeIsOn(this.connection.state),
-        );
+        this.updatePowerCharacteristic(this.computeIsOn(this.connection.state));
         return;
       }
 
@@ -147,11 +285,8 @@ export class DevialetLightbulbAccessory {
     const mode = this.options.powerControlMode;
 
     if (mode === 'readOnly') {
-      this.platform.logger.debug(`[${name}] Read-only mode: ignoring On=${targetOn} toggle`);
-      this.service.updateCharacteristic(
-        this.platform.Characteristic.On,
-        this.computeIsOn(this.connection.state),
-      );
+      this.platform.logger.debug(`[${name}] Read-only mode: ignoring power=${targetOn} toggle`);
+      this.updatePowerCharacteristic(this.computeIsOn(this.connection.state));
       return;
     }
 
@@ -184,30 +319,25 @@ export class DevialetLightbulbAccessory {
         await this.connection.mute();
       }
     } catch (err) {
-      this.platform.logger.error(`[${name}] Failed to set On=${targetOn}: ${String(err)}`);
-      this.service.updateCharacteristic(
-        this.platform.Characteristic.On,
-        this.computeIsOn(this.connection.state),
-      );
+      this.platform.logger.error(`[${name}] Failed to set power=${targetOn}: ${String(err)}`);
+      this.updatePowerCharacteristic(this.computeIsOn(this.connection.state));
     }
   }
 
-  private async handleSetBrightness(value: CharacteristicValue): Promise<void> {
+  private async handleSetLevel(value: CharacteristicValue): Promise<void> {
     const volume = Number(value);
-    this.lastBrightnessSetAt = Date.now();
-    this.lastBrightnessValue = volume;
+    this.lastLevelSetAt = Date.now();
+    this.lastLevelValue = volume;
 
-    this.platform.logger.debug(`[${this.accessory.displayName}] SET Brightness (volume) -> ${volume}%`);
+    const label = this.accessoryType === 'fan' ? 'RotationSpeed' : 'Brightness';
+    this.platform.logger.debug(`[${this.accessory.displayName}] SET ${label} (volume) -> ${volume}%`);
 
     this.connection.setVolumeDebounced(volume).catch((err: unknown) => {
       this.platform.logger.error(
         `[${this.accessory.displayName}] Failed to set volume to ${volume}%: ${String(err)}`,
       );
       // Revert slider back to last known hardware volume
-      this.service.updateCharacteristic(
-        this.platform.Characteristic.Brightness,
-        this.connection.state.volume,
-      );
+      this.updateLevelCharacteristic(this.connection.state.volume);
     });
   }
 }

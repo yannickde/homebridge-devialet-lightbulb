@@ -86,6 +86,7 @@ export class DevialetLightbulbPlatform implements DynamicPlatformPlugin {
     }
 
     const activeUuids = new Set<string>();
+    const defaultAccessoryType = this.pluginConfig.accessoryType ?? 'lightbulb';
     const defaultPowerMode = this.pluginConfig.powerControlMode ?? 'playPause';
     const useWebSocket = this.pluginConfig.useWebSocket !== false;
     const pollIntervalSeconds = this.pluginConfig.pollIntervalSeconds ?? DEFAULT_POLL_INTERVAL_SECONDS;
@@ -95,16 +96,18 @@ export class DevialetLightbulbPlatform implements DynamicPlatformPlugin {
       const uuid = this.api.hap.uuid.generate(`devialet:${device.id}`);
       activeUuids.add(uuid);
 
+      const accessoryType = device.accessoryType || defaultAccessoryType;
       const powerControlMode = device.powerControlMode || defaultPowerMode;
       const existing = this.cachedAccessories.get(uuid);
 
       if (existing) {
-        this.logger.info(`Restoring Devialet lightbulb: ${device.name} (${device.host})`);
+        this.logger.info(`Restoring Devialet ${accessoryType}: ${device.name} (${device.host})`);
         existing.displayName = device.name;
         existing.context.device = device;
         this.api.updatePlatformAccessories([existing]);
 
         const handler = new DevialetLightbulbAccessory(this, existing, {
+          accessoryType,
           powerControlMode,
           useWebSocket,
           pollIntervalSeconds,
@@ -112,11 +115,12 @@ export class DevialetLightbulbPlatform implements DynamicPlatformPlugin {
         });
         this.activeHandlers.set(uuid, handler);
       } else {
-        this.logger.info(`Adding new Devialet lightbulb: ${device.name} (${device.host})`);
+        this.logger.info(`Adding new Devialet ${accessoryType}: ${device.name} (${device.host})`);
         const accessory = new this.api.platformAccessory<DevialetAccessoryContext>(device.name, uuid);
         accessory.context.device = device;
 
         const handler = new DevialetLightbulbAccessory(this, accessory, {
+          accessoryType,
           powerControlMode,
           useWebSocket,
           pollIntervalSeconds,
