@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "singular": true,
   "customUi": true,
-  "headerDisplay": "Discover and select Devialet Dione and Phantom speakers on your local network. Each speaker is exposed as a HomeKit lightbulb where **On** reflects playback state and **Brightness** controls volume.",
+  "headerDisplay": "Discover and select Devialet Dione and Phantom speakers on your local network. Each speaker can be exposed in Apple Home as a **Lightbulb**, **Fan**, **Switch**, or **Outlet**.",
   "schema": {
     "type": "object",
     "properties": {
@@ -66,6 +66,17 @@
               "title": "System Name",
               "type": "string"
             },
+            "accessoryType": {
+              "title": "Expose As (HomeKit Type)",
+              "type": "string",
+              "oneOf": [
+                { "title": "Use platform default", "enum": [""] },
+                { "title": "Lightbulb (On/Off + Volume as Brightness)", "enum": ["lightbulb"] },
+                { "title": "Fan (Active/Inactive + Volume as Speed)", "enum": ["fan"] },
+                { "title": "Switch (On/Off only)", "enum": ["switch"] },
+                { "title": "Outlet (On/Off + In Use)", "enum": ["outlet"] }
+              ]
+            },
             "powerControlMode": {
               "title": "Override Power Toggle Behavior",
               "type": "string",
@@ -79,11 +90,23 @@
           }
         }
       },
+      "accessoryType": {
+        "title": "Default HomeKit Accessory Type",
+        "type": "string",
+        "default": "lightbulb",
+        "description": "How speakers are exposed in Apple Home by default. Can be overridden per speaker. Tip: Choose Fan if you want a volume slider without Siri's 'turn off the lights' affecting your speaker.",
+        "oneOf": [
+          { "title": "Lightbulb (On/Off + Volume as Brightness)", "enum": ["lightbulb"] },
+          { "title": "Fan (Active/Inactive + Volume as Speed)", "enum": ["fan"] },
+          { "title": "Switch (On/Off only)", "enum": ["switch"] },
+          { "title": "Outlet (On/Off + In Use)", "enum": ["outlet"] }
+        ]
+      },
       "powerControlMode": {
-        "title": "Lightbulb On/Off Action",
+        "title": "Power On/Off Action",
         "type": "string",
         "default": "playPause",
-        "description": "What happens when you toggle the lightbulb on or off in Apple Home. 'On' status always reflects whether the speaker is playing.",
+        "description": "What happens when you toggle the accessory on or off in Apple Home. 'On'/'Active' status always reflects whether the speaker is playing.",
         "oneOf": [
           { "title": "Play / Pause (fallback to Mute if source cannot pause)", "enum": ["playPause"] },
           { "title": "Mute / Unmute", "enum": ["mute"] },
@@ -110,7 +133,7 @@
         "default": 150,
         "minimum": 0,
         "maximum": 1000,
-        "description": "Smooths rapid brightness slider changes into fewer HTTP requests."
+        "description": "Smooths rapid volume slider changes into fewer HTTP requests."
       },
       "debug": {
         "title": "Enable Debug Logging",
