@@ -1,5 +1,6 @@
-# homebridge-devialet-lightbulb
+# homebridge-devialet-lightbulb 
 *100% vibe coded*
+
 A Homebridge plugin that discovers **Devialet Dione**, **Phantom I**, **Phantom II**, and **Mania** speakers on your local network and exposes each selected device (or stereo pair) in **Apple Home** as your choice of accessory type:
 
 | Accessory Type | Power State (`playing`) | Volume Control (`0–100%`) | Tip |
